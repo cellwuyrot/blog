@@ -12,3 +12,10 @@
 .halftone-layer{pointer-events:auto}.accordion-gallery{margin:24px 0}.accordion-gallery .ag-panel__text{font-family:Arial,sans-serif}.accordion-gallery .ag-panel:focus-visible{outline:2px solid #ee514b;outline-offset:3px}
 /* Override the old horizontal project-index layout on wide screens. */
 .project-index{display:block}
+.footer-links{align-items:flex-start}
+.vpn-downloads summary{cursor:pointer;line-height:18px;list-style:none}
+.vpn-downloads summary::-webkit-details-marker{display:none}
+.vpn-downloads summary::after{content:'▾';margin-left:7px}
+.vpn-downloads[open] summary::after{content:'▴'}
+.vpn-platforms{display:grid;margin-top:8px}
+.vpn-platforms a{min-height:44px;border-top:1px solid currentColor}

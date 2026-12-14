@@ -191,6 +191,9 @@ def csrf_required(f):
   return f(*a,**kw)
  return inner
 
+VPN_PLATFORMS={'vpn_windows':'Windows','vpn_android':'Android','vpn_iphone':'iPhone'}
+app.jinja_env.globals['vpn_platforms']=VPN_PLATFORMS
+
 def valid_url(v):
  if not v:return True
  if not isinstance(v,str) or any(c.isspace() or ord(c)<32 for c in v):return False
@@ -493,9 +496,9 @@ def set_site_content(part):
    if BY_KEY[k].get('optional') and bool(v['ru'].strip())!=bool(v['en'].strip()):return jsonify(error='Заметку нужно заполнить на двух языках или оставить пустой'),400
   save_site_part(part,value);return jsonify(ok=True)
  if part=='contacts':
-  if not isinstance(value,dict) or not {'telegram','email','connect'} <= set(value.keys()) or set(value.keys()) - {'telegram','email','connect','discord'}:return jsonify(error='Некорректные контакты'),400
+  if not isinstance(value,dict) or not {'telegram','email','connect'} <= set(value.keys()) or set(value.keys()) - {'telegram','email','connect','discord',*VPN_PLATFORMS}:return jsonify(error='Некорректные контакты'),400
   if any(not isinstance(v,str) or len(v)>500 for v in value.values()):return jsonify(error='Некорректные контакты'),400
-  if any(value[k] and not valid_url(value[k]) for k in ('telegram','connect','discord') if k in value):return jsonify(error='Ссылки должны начинаться с http:// или https://'),400
+  if any(not valid_url(v) for k,v in value.items() if k!='email'):return jsonify(error='Ссылки должны начинаться с http:// или https://'),400
   if value['email'] and not re.fullmatch(r'[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+',value['email']):return jsonify(error='Укажите корректную почту'),400
   save_site_part(part,value);return jsonify(ok=True)
  if part not in ('visual','about_photos') or not isinstance(value,dict):return jsonify(error='Неизвестный раздел'),400
