@@ -24,20 +24,34 @@ class V4(unittest.TestCase):
   r=self.c.post('/api/admin/preview-unsaved/ru',json=p,headers=self.h);self.assertEqual(r.status_code,200);self.assertIn('ПРЕДПРОСМОТР ТЕСТ',r.text);self.assertNotIn('<script',r.text);self.assertIn('noindex',r.headers['X-Robots-Tag']);self.assertEqual(next(x for x in a.projects() if x['slug']=='connect')['title']['ru'],old)
   c=a.app.test_client();self.assertNotEqual(c.post('/api/admin/preview-unsaved/ru',json=p).status_code,200);self.assertNotEqual(c.get('/api/admin/media-audit').status_code,200)
  def test_vpn_downloads(self):
-  contacts=self.c.get('/api/admin/site').json['contacts']
-  def save(**links):
-   return self.c.post('/api/admin/site/contacts',json={**contacts,**links},headers=self.h).status_code
+  visitor=a.app.test_client()
+  def upload(key,name,data=b'VPN installer'):
+   return self.c.post('/api/admin/vpn/'+key,data={'file':(io.BytesIO(data),name)},headers=self.h)
   try:
-   self.assertEqual(save(vpn_windows='javascript:void(0)'),400)
-   self.assertEqual(save(vpn_windows='https://example.org/setup.exe',vpn_android='https://example.org/app.apk',vpn_iphone=''),200)
+   self.assertEqual(upload('vpn_windows','setup.txt').status_code,400)
+   self.assertEqual(upload('vpn_windows','setup.exe').status_code,200)
+   previous=a.site_content()['vpn_windows']['id']
+   self.assertEqual(upload('vpn_windows','setup.msi',b'Replacement installer').status_code,200)
+   self.assertFalse((a.VPN_DIR/previous).exists())
+   self.assertEqual(a.site_content()['vpn_windows']['name'],'setup.msi')
+   self.assertEqual(upload('vpn_android','app.apk',b'Android APK').status_code,200)
+   self.assertEqual(upload('vpn_android','empty.apk',b'').status_code,400)
+   with visitor.get('/downloads/vpn_android') as download:
+    self.assertEqual(download.data,b'Android APK')
+    self.assertIn('app.apk',download.headers['Content-Disposition'])
    page=self.c.get('/ru/').text
-   self.assertIn('СКАЧАТЬ VPN',page);self.assertIn('https://example.org/setup.exe',page)
-   self.assertIn('VPN Android',page);self.assertNotIn('VPN iPhone',page)
-   self.assertEqual(save(vpn_iphone='https://example.org/ios'),200)
-   self.assertIn('VPN iPhone',self.c.get('/en/').text)
-   self.assertEqual(save(vpn_windows='',vpn_android='',vpn_iphone=''),200)
-   self.assertNotIn('vpn-downloads',self.c.get('/ru/').text)
-  finally:save()
+   self.assertIn('СКАЧАТЬ VPN',page);self.assertIn('VPN Windows ↓',page)
+   self.assertIn('VPN Android ↓',page);self.assertIn('VPN iPhone · В разработке',page)
+   self.assertIn('VPN iPhone · In development',self.c.get('/en/').text)
+   with visitor.get('/downloads/vpn_windows') as download:
+    self.assertEqual(download.data,b'Replacement installer');self.assertIn('attachment',download.headers['Content-Disposition'])
+   self.assertEqual(self.c.get('/downloads/vpn_iphone').status_code,404)
+   admin=self.c.get('/admin').text
+   self.assertIn('data-vpn-file="vpn_windows"',admin);self.assertIn('setup.msi',admin)
+   self.assertEqual(self.c.delete('/api/admin/vpn/vpn_android',headers=self.h).status_code,200)
+   self.assertEqual(self.c.get('/downloads/vpn_android').status_code,404)
+  finally:
+   for key in ('vpn_windows','vpn_android'):self.c.delete('/api/admin/vpn/'+key,headers=self.h)
  def test_contacts_and_media_audit(self):
   contacts={'telegram':'https://t.me/aclbt','email':'acoulbot@gmail.com','connect':'http://trioz.ru/connect','discord':'https://discord.com/users/123456789012345678'}
   self.assertEqual(self.c.post('/api/admin/site/contacts',json=contacts,headers=self.h).status_code,200);self.assertIn(contacts['discord'],self.c.get('/ru/').text)
