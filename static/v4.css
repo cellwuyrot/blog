@@ -19,3 +19,4 @@
 .vpn-downloads[open] summary::after{content:'▴'}
 .vpn-platforms{display:grid;margin-top:8px}
 .vpn-platforms a{min-height:44px;border-top:1px solid currentColor}
+.vpn-platforms .vpn-coming{display:block;min-height:44px;border-top:1px solid currentColor;opacity:.52}

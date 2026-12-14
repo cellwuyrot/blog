@@ -192,7 +192,55 @@ def csrf_required(f):
  return inner
 
 VPN_PLATFORMS={'vpn_windows':'Windows','vpn_android':'Android','vpn_iphone':'iPhone'}
+VPN_FORMATS={'vpn_windows':('.zip','.exe','.msi','.7z'), 'vpn_android':('.zip','.apk','.7z'), 'vpn_iphone':('.zip','.ipa','.7z')}
+VPN_DIR=DATA/'vpn'
 app.jinja_env.globals['vpn_platforms']=VPN_PLATFORMS
+app.jinja_env.globals['vpn_formats']=VPN_FORMATS
+
+def vpn_files(content):
+ files={}
+ for key in VPN_PLATFORMS:
+  item=content.get(key)
+  if isinstance(item,dict) and isinstance(item.get('name'),str) and re.fullmatch(r'[a-f0-9]{32}',str(item.get('id',''))) and (VPN_DIR/item['id']).is_file():files[key]=item['name']
+ return files
+
+@app.route('/api/admin/vpn/<key>',methods=['POST','DELETE'])
+@admin_required
+@csrf_required
+def publish_vpn(key):
+ if key not in VPN_PLATFORMS:abort(404)
+ old=site_content().get(key)
+ item=None
+ if request.method=='POST':
+  upload=request.files.get('file')
+  if not upload:return jsonify(error='Выберите файл'),400
+  name=upload.filename.replace('\\','/').split('/')[-1]
+  if not name.isprintable() or len(name)>200 or Path(name).suffix.lower() not in VPN_FORMATS[key]:
+   return jsonify(error='Допустимые форматы: '+', '.join(VPN_FORMATS[key])),400
+  VPN_DIR.mkdir(exist_ok=True)
+  item={'id':secrets.token_hex(16),'name':name}
+  path=VPN_DIR/item['id']
+  try:
+   upload.save(path)
+   if not path.stat().st_size:
+    path.unlink()
+    return jsonify(error='Пустой файл'),400
+   save_site_part(key,item)
+  except Exception:
+   path.unlink(missing_ok=True)
+   raise
+ else:save_site_part(key,None)
+ if isinstance(old,dict) and re.fullmatch(r'[a-f0-9]{32}',str(old.get('id',''))):
+  try:(VPN_DIR/old['id']).unlink(missing_ok=True)
+  except OSError:app.logger.warning('Cannot remove previous VPN file for %s',key)
+ return jsonify(name=item['name'] if item else '')
+
+@app.get('/downloads/<key>')
+def download_vpn(key):
+ if key not in VPN_PLATFORMS:abort(404)
+ item=site_content().get(key)
+ if not isinstance(item,dict) or not isinstance(item.get('name'),str) or not re.fullmatch(r'[a-f0-9]{32}',str(item.get('id',''))):abort(404)
+ return send_from_directory(VPN_DIR,item['id'],download_name=item['name'],as_attachment=True,mimetype='application/octet-stream',conditional=True)
 
 def valid_url(v):
  if not v:return True
@@ -280,7 +328,7 @@ def render_public(template,lang='ru',section='',title=None,description=None,og_i
  if seo_key:
   title=seo_override.get('title') or copy('seo_'+seo_key+'_title');description=seo_override.get('description') or copy('seo_'+seo_key+'_desc')
  visual=content.get('visual',{});about_photos=content.get('about_photos',{});contacts={'telegram':'https://t.me/aclbt','email':'acoulbot@gmail.com','connect':'http://trioz.ru/connect','discord':''};contacts.update(content.get('contacts',{}));same_as=[contacts[k] for k in ('telegram','connect','discord') if contacts.get(k)]
- return render_template(template,lang=lang,site_url=SITE_URL,section=section,canonical=canonical,seo_robots=seo_robots,available_langs=available_langs,seo_title=title or titles[lang],seo_desc=description or desc[lang],og_image=SITE_URL+(og_image or '/static/og-default.png'),ga_id=analytics_id('GA_MEASUREMENT_ID',r'G-[A-Z0-9]{4,20}'),ym_id=analytics_id('YANDEX_METRIKA_ID',r'[0-9]{1,20}'),google_verification=os.environ.get('GOOGLE_SITE_VERIFICATION',''),yandex_verification=os.environ.get('YANDEX_SITE_VERIFICATION',''),featured_sections={p.get('feature') for p in projects(True) if p.get('feature')},has_news=any(p.get('kind')=='news' for p in projects(True)),has_projects=any(p.get('kind','project')=='project' for p in projects(True)),copy=copy,editable=editable,edit_mode=edit_mode,edit_csrf=session.get('csrf',''),visual=visual,about_photos=about_photos,contacts=contacts,same_as=same_as,**kw)
+ return render_template(template,lang=lang,site_url=SITE_URL,section=section,canonical=canonical,seo_robots=seo_robots,available_langs=available_langs,seo_title=title or titles[lang],seo_desc=description or desc[lang],og_image=SITE_URL+(og_image or '/static/og-default.png'),ga_id=analytics_id('GA_MEASUREMENT_ID',r'G-[A-Z0-9]{4,20}'),ym_id=analytics_id('YANDEX_METRIKA_ID',r'[0-9]{1,20}'),google_verification=os.environ.get('GOOGLE_SITE_VERIFICATION',''),yandex_verification=os.environ.get('YANDEX_SITE_VERIFICATION',''),featured_sections={p.get('feature') for p in projects(True) if p.get('feature')},has_news=any(p.get('kind')=='news' for p in projects(True)),has_projects=any(p.get('kind','project')=='project' for p in projects(True)),copy=copy,editable=editable,edit_mode=edit_mode,edit_csrf=session.get('csrf',''),visual=visual,about_photos=about_photos,contacts=contacts,vpn_files=vpn_files(content),same_as=same_as,**kw)
 @app.get('/')
 def home_root():return home('ru')
 @app.get('/<lang>/')
@@ -390,7 +438,7 @@ def enter():
 @app.get('/admin')
 def admin():
  if not logged():return redirect('/enter')
- return render_template('admin.html',csrf=session['csrf'],spotify_configured=bool(os.environ.get('SPOTIFY_CLIENT_ID') and os.environ.get('SPOTIFY_CLIENT_SECRET') and os.environ.get('SPOTIFY_REDIRECT_URI')),spotify_connected=bool(setting('spotify_refresh')))
+ return render_template('admin.html',csrf=session['csrf'],vpn_files=vpn_files(site_content()),spotify_configured=bool(os.environ.get('SPOTIFY_CLIENT_ID') and os.environ.get('SPOTIFY_CLIENT_SECRET') and os.environ.get('SPOTIFY_REDIRECT_URI')),spotify_connected=bool(setting('spotify_refresh')))
 @app.post('/api/admin/logout')
 @admin_required
 @csrf_required
@@ -496,7 +544,7 @@ def set_site_content(part):
    if BY_KEY[k].get('optional') and bool(v['ru'].strip())!=bool(v['en'].strip()):return jsonify(error='Заметку нужно заполнить на двух языках или оставить пустой'),400
   save_site_part(part,value);return jsonify(ok=True)
  if part=='contacts':
-  if not isinstance(value,dict) or not {'telegram','email','connect'} <= set(value.keys()) or set(value.keys()) - {'telegram','email','connect','discord',*VPN_PLATFORMS}:return jsonify(error='Некорректные контакты'),400
+  if not isinstance(value,dict) or not {'telegram','email','connect'} <= set(value.keys()) or set(value.keys()) - {'telegram','email','connect','discord'}:return jsonify(error='Некорректные контакты'),400
   if any(not isinstance(v,str) or len(v)>500 for v in value.values()):return jsonify(error='Некорректные контакты'),400
   if any(not valid_url(v) for k,v in value.items() if k!='email'):return jsonify(error='Ссылки должны начинаться с http:// или https://'),400
   if value['email'] and not re.fullmatch(r'[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+',value['email']):return jsonify(error='Укажите корректную почту'),400
