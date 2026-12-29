@@ -52,3 +52,10 @@
   height: auto;
   object-fit: initial;
 }
+
+.publication-downloads { margin: 0 0 2.5rem; }
+.publication-downloads h2 { font: 600 1rem/1.5 var(--font); }
+.publication-downloads ul { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: .75rem; }
+.publication-downloads li { max-width: 100%; overflow-wrap: anywhere; }
+.publication-downloads a { display: block; padding: .7rem 1rem; border: 1px solid currentColor; }
+.publication-downloads a:hover { color: var(--red); }

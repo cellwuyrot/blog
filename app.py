@@ -20,6 +20,9 @@ except ImportError:
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.environ.get('DATA_DIR', ROOT/'data')).resolve(); DATA.mkdir(parents=True, exist_ok=True)
 UPLOADS=DATA/'uploads'; UPLOADS.mkdir(exist_ok=True)
+ATTACHMENTS=DATA/'attachments'; ATTACHMENTS.mkdir(exist_ok=True)
+ATTACHMENT_LIMIT=20
+ATTACHMENT_ID=re.compile(r'[a-f0-9]{32}')
 DB=DATA/'site.sqlite3'
 
 def load_env():
@@ -249,6 +252,10 @@ def valid_url(v):
   u=urllib.parse.urlsplit(v);return u.scheme in ('http','https') and bool(u.netloc) and not u.username and not u.password
  except ValueError:return False
 
+def attachment_name_ok(name):
+ return (isinstance(name,str) and 0<len(name)<=255 and name not in ('.','..')
+         and not re.search(r'[/\\\x00-\x1f\x7f]',name) and name.isprintable())
+
 def validate(p):
  if not isinstance(p,dict):return 'Некорректная запись'
  if not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*',str(p.get('slug',''))) or len(p['slug'])>80:return 'Адрес: только латинские буквы, цифры и дефис'
@@ -276,6 +283,17 @@ def validate(p):
  ci=p.get('canvas_images') or []
  if not isinstance(ci,list) or len(ci)>60 or any(not isinstance(x,str) or not x or not media_ok(x) or x.endswith(('.mp4','.webm')) for x in ci):return 'Для холста выберите до 60 изображений'
  if len(set(ci))!=len(ci):return 'Одинаковые файлы холста нельзя добавлять дважды'
+ attachments=p.get('attachments',[])
+ if not isinstance(attachments,list) or len(attachments)>ATTACHMENT_LIMIT:
+  return f'Добавьте не более {ATTACHMENT_LIMIT} файлов'
+ seen=set()
+ for item in attachments:
+  if not isinstance(item,dict) or not attachment_name_ok(item.get('name')):
+   return 'Некорректное имя вложения'
+  file_id=item.get('id')
+  if not isinstance(file_id,str) or not ATTACHMENT_ID.fullmatch(file_id) or file_id in seen or not (ATTACHMENTS/file_id).is_file():
+   return 'Загрузите каждый файл вложения на сервер'
+  seen.add(file_id)
  if not isinstance(p.get('blocks'),list) or len(p['blocks'])>40:return 'Слишком много элементов'
  for b in p['blocks']:
   if not isinstance(b,dict) or b.get('type') not in ('text','image_left','image_right','image','video'):return 'Неизвестный элемент'
@@ -347,6 +365,20 @@ def detail(lang,slug):
  if slug=='sera' and p.get('feature')=='book':return redirect('/'+lang+'/book',code=301)
  related=next((x for x in projects(True) if x['id']==p.get('related_id') and x.get('kind')=='project'),None)
  return render_public('project.html',lang,section='project/'+p['slug'],title=p['title'][lang]+' — Andy Coulbot | acoulbot',description=p['summary'][lang],og_image=p.get('cover') or None,p=p,related=related,preview=False)
+@app.get('/downloads/<slug>/<file_id>')
+def download_attachment(slug,file_id):
+ if not ATTACHMENT_ID.fullmatch(file_id):abort(404)
+ with conn() as db:
+  row=db.execute('SELECT data FROM projects WHERE slug=?',(slug,)).fetchone()
+ if not row:abort(404)
+ p=json.loads(row['data'])
+ if not p.get('published'):abort(404)
+ item=next((x for x in p.get('attachments',[]) if x['id']==file_id),None)
+ if not item:abort(404)
+ response=send_from_directory(ATTACHMENTS,file_id,download_name=item['name'],as_attachment=True,mimetype='application/octet-stream',conditional=True)
+ response.headers['Cache-Control']='no-store'
+ return response
+
 @app.get('/<lang>/preview/<int:pid>')
 def preview(lang,pid):
  lang_ok(lang)
@@ -453,7 +485,9 @@ def save_project():
  p=request.get_json(silent=True)
  err=validate(p)
  if err:return jsonify(error=err),400
+ attachments=[{'id':item['id'],'name':item['name']} for item in p.get('attachments',[])]
  p={k:p.get(k) for k in ('slug','title','category','summary','url','feature','cover','feature_image','cover_fit','canvas_images','detail_image','detail_fit','darkness','background','background_image','blur','published','blocks','kind','related_id')}
+ p['attachments']=attachments
  p['kind']=p.get('kind') or 'project'
  p['feature_image']=p.get('feature_image') or ''
  p['cover_fit']=p.get('cover_fit') or 'contain'
@@ -488,6 +522,25 @@ def save_project():
 def delete_project(pid):
  with conn() as db: db.execute('DELETE FROM projects WHERE id=?',(pid,))
  return jsonify(ok=True)
+@app.post('/api/admin/attachments')
+@admin_required
+@csrf_required
+def upload_attachment():
+ file=request.files.get('file')
+ if not file:return jsonify(error='Выберите файл'),400
+ name=file.filename.replace('\\','/').rsplit('/',1)[-1].strip()
+ if not attachment_name_ok(name):return jsonify(error='Некорректное имя вложения'),400
+ file_id=secrets.token_hex(16)
+ path=ATTACHMENTS/file_id
+ with path.open('xb') as target:
+  try:
+   shutil.copyfileobj(file.stream,target)
+  except Exception:
+   target.close()
+   path.unlink(missing_ok=True)
+   raise
+ return jsonify(id=file_id,name=name),201
+
 @app.post('/api/admin/upload')
 @admin_required
 @csrf_required

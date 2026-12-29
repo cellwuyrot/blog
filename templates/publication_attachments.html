@@ -1,0 +1,14 @@
+{% if p and p.get('attachments') %}
+<section class="publication-downloads" aria-labelledby="publication-downloads-title">
+ <h2 id="publication-downloads-title">{{ 'Файлы для скачивания' if lang=='ru' else 'Downloads' }}</h2>
+ <ul>
+  {% for file in p.attachments %}
+  <li>{% if preview %}{{ file.name }}{% else %}
+   <a href="{{ url_for('download_attachment', slug=p.slug, file_id=file.id) }}" download>
+    <span aria-hidden="true">↓</span> {{ file.name }}
+   </a>
+  {% endif %}</li>
+  {% endfor %}
+ </ul>
+</section>
+{% endif %}

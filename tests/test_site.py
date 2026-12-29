@@ -27,4 +27,48 @@ class Web(unittest.TestCase):
   p['id']=r.json['id'];p['title']['ru']='Заголовок';p['published']=True;r=self.c.post('/api/admin/projects',json=p,headers={'X-CSRF-Token':'secret'});self.assertEqual(r.status_code,200);self.assertIn('test-example',self.c.get('/ru/feed.xml').text)
   self.assertEqual(self.c.post('/api/admin/upload',data={'file':(io.BytesIO(b'not-image'),'test.png')},headers={'X-CSRF-Token':'secret'}).status_code,400)
   data=b'GIF89a'+b'x'*100;r=self.c.post('/api/admin/upload',data={'file':(io.BytesIO(data),'test.gif')},headers={'X-CSRF-Token':'secret'});self.assertEqual(r.status_code,200);response=self.c.get(r.json['url']);self.assertEqual(response.data,data);response.close()
+ def test_publication_attachments(self):
+  admin=a.app.test_client()
+  visitor=a.app.test_client()
+  upload='/api/admin/attachments'
+  headers={'X-CSRF-Token':'secret'}
+  self.assertEqual(visitor.post(upload).status_code,401)
+  with admin.session_transaction() as s:s['admin']=True;s['csrf']='secret'
+  self.assertEqual(admin.post(upload).status_code,403)
+  files=[]
+  payloads=[('Программа.exe',b'MZ example'),('Source.zip',b'PK example')]
+  for name,content in payloads:
+   response=admin.post(upload,data={'file':(io.BytesIO(content),name)},headers=headers)
+   self.assertEqual(response.status_code,201)
+   self.assertEqual(response.json['name'],name)
+   files.append(response.json)
+  p=a.project('with-files',a.t('Проект','Project'),a.t('Раздел','Category'),a.t('Описание','Summary'),'',published=False)
+  p['attachments']=files
+  save=lambda:admin.post('/api/admin/projects',json=p,headers=headers)
+  saved=save()
+  self.assertEqual(saved.status_code,200)
+  p['id']=saved.json['id']
+  paths=['/downloads/with-files/'+item['id'] for item in files]
+  self.assertIn(files[0]['name'],admin.get(f'/ru/preview/{p["id"]}').text)
+  self.assertEqual(visitor.get(paths[0]).status_code,404)
+  p['published']=True
+  self.assertEqual(save().status_code,200)
+  self.assertIn('/ru/project/with-files',visitor.get('/ru/').text)
+  for lang in ('ru','en'):
+   page=visitor.get(f'/{lang}/project/with-files').text
+   for path in paths:self.assertIn(path,page)
+  for path,(_,content) in zip(paths,payloads):
+   with visitor.get(path) as response:
+    self.assertEqual(response.status_code,200)
+    self.assertEqual(response.data,content)
+    self.assertEqual(response.mimetype,'application/octet-stream')
+    self.assertTrue(response.headers['Content-Disposition'].startswith('attachment;'))
+    self.assertEqual(response.headers['Cache-Control'],'no-store')
+  self.assertEqual(visitor.get(paths[0].replace('with-files','tophit')).status_code,404)
+  p['attachments']=files[1:]
+  self.assertEqual(save().status_code,200)
+  self.assertEqual(visitor.get(paths[0]).status_code,404)
+  p['published']=False
+  self.assertEqual(save().status_code,200)
+  self.assertEqual(visitor.get(paths[1]).status_code,404)
 if __name__=='__main__':unittest.main(verbosity=2)

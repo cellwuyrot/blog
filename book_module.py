@@ -235,7 +235,8 @@ def register(app,s):
  def book_home(lang):
   require_lang(lang);b=get_book(s); available=[c for c in b['chapters'] if any(p['live'].get(lang) for p in c['parts'])]
   allparts=parts(b,lang)
-  return s['render_public']('book_home.html',lang,section='book',title=b['title'][lang]+' — Andy Coulbot',description=b['summary'][lang] or (('Книга «'+b['title'][lang]+'» Энди Кулбота: опубликованные части и мир книги.') if lang=='ru' else (b['title'][lang]+' by Andy Coulbot: published parts and the world of the book.')),book=b,chapters=available,first=allparts[0] if allparts else None,book_view=True,available_langs=['ru','en'])
+  publication=next((p for p in s['projects'](True) if p['slug']=='sera' and p.get('feature')=='book'),None)
+  return s['render_public']('book_home.html',lang,section='book',title=b['title'][lang]+' — Andy Coulbot',description=b['summary'][lang] or (('Книга «'+b['title'][lang]+'» Энди Кулбота: опубликованные части и мир книги.') if lang=='ru' else (b['title'][lang]+' by Andy Coulbot: published parts and the world of the book.')),book=b,p=publication,chapters=available,first=allparts[0] if allparts else None,book_view=True,available_langs=['ru','en'])
  @app.get('/<lang>/book/<cid>/<pid>')
  def book_part(lang,cid,pid):
   require_lang(lang);b=get_book(s);allparts=parts(b);match=next(((c,p) for c,p in allparts if c['id']==cid and p['id']==pid),None)
