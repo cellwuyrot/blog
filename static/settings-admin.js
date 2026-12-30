@@ -4,7 +4,6 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const dirty=new Set();let site=null;
 const toast=(text,error=false)=>{let t=document.getElementById('toast');t.textContent=text;t.className=error?'error':'';t.hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.hidden=true,5000)};
 async function api(url,opts={}){opts.headers={...(opts.headers||{}),'X-CSRF-Token':csrf};if(opts.body&&!(opts.body instanceof FormData)){opts.headers['Content-Type']='application/json';opts.body=JSON.stringify(opts.body)}let r=await fetch(url,opts),d=await r.json().catch(()=>({error:'Ошибка сервера'}));if(!r.ok)throw Error(d.error||'Ошибка сервера');return d}
-const tabs=[...document.querySelectorAll('[data-pane]')];tabs.forEach(tab=>tab.addEventListener('click',()=>{for(let b of tabs){let on=b===tab;b.classList.toggle('active',on);b.setAttribute('aria-pressed',String(on))}document.querySelectorAll('[data-workspace]').forEach(el=>el.hidden=el.dataset.workspace!==tab.dataset.pane)}));
 window.addEventListener('beforeunload',e=>{if(dirty.size){e.preventDefault();e.returnValue=''}});
 document.getElementById('logout').addEventListener('click',e=>{if(dirty.size&&!confirm('Есть несохранённые настройки. Выйти без сохранения?')){e.preventDefault();e.stopImmediatePropagation()}},{capture:true});
 const selector=document.getElementById('copy-group'),copyEl=document.getElementById('copy-fields');

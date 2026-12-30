@@ -64,6 +64,20 @@ class Web(unittest.TestCase):
     self.assertEqual(response.mimetype,'application/octet-stream')
     self.assertTrue(response.headers['Content-Disposition'].startswith('attachment;'))
     self.assertEqual(response.headers['Cache-Control'],'no-store')
+  overview='/api/admin/overview'
+  self.assertEqual(visitor.get(overview).status_code,401)
+  before=admin.get(overview+'?days=30').json
+  for method,client,options in (
+   ('HEAD',visitor,{}),('GET',visitor,{'headers':{'Range':'bytes=0-1'}}),('GET',admin,{})):
+   with client.open(paths[0],method=method,**options) as response:
+    self.assertIn(response.status_code,(200,206))
+  self.assertEqual(admin.get(overview+'?days=30').json,before)
+  self.assertEqual(before['totals']['publication'],2)
+  self.assertEqual({file['name'] for file in before['files']}, {name for name,_ in payloads})
+  self.assertEqual(admin.get(overview+'?days=90').status_code,400)
+  page=admin.get('/admin').text
+  for section in ('overview','posts','blocks','settings'):
+   self.assertIn(f'data-section="{section}"',page)
   self.assertEqual(visitor.get(paths[0].replace('with-files','tophit')).status_code,404)
   p['attachments']=files[1:]
   self.assertEqual(save().status_code,200)
