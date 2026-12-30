@@ -88,6 +88,9 @@ def init_db():
    db.executescript('''PRAGMA journal_mode=WAL;
    CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, slug TEXT UNIQUE NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL);
    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);''')
+  db.execute('''CREATE TABLE IF NOT EXISTS download_daily (
+   day INTEGER NOT NULL, kind TEXT NOT NULL, file_id TEXT NOT NULL, name TEXT NOT NULL,
+   count BIGINT NOT NULL, PRIMARY KEY (day,kind,file_id))''')
   if not db.execute("SELECT 1 FROM settings WHERE key='seeded'").fetchone():
    for p in SEED:
     db.execute('INSERT INTO projects(slug,data,updated) VALUES(?,?,?)',(p['slug'],json.dumps(p,ensure_ascii=False),int(time.time())))
@@ -243,7 +246,19 @@ def download_vpn(key):
  if key not in VPN_PLATFORMS:abort(404)
  item=site_content().get(key)
  if not isinstance(item,dict) or not isinstance(item.get('name'),str) or not re.fullmatch(r'[a-f0-9]{32}',str(item.get('id',''))):abort(404)
- return send_from_directory(VPN_DIR,item['id'],download_name=item['name'],as_attachment=True,mimetype='application/octet-stream',conditional=True)
+ response=send_from_directory(VPN_DIR,item['id'],download_name=item['name'],as_attachment=True,mimetype='application/octet-stream',conditional=True)
+ record_download(response,'vpn',item['id'],item['name'])
+ return response
+
+def record_download(response,kind,file_id,name):
+ if request.method!='GET' or response.status_code!=200 or logged():return
+ try:
+  with conn() as db:
+   db.execute('''INSERT INTO download_daily(day,kind,file_id,name,count) VALUES(?,?,?,?,1)
+    ON CONFLICT(day,kind,file_id) DO UPDATE SET count=download_daily.count+1,name=excluded.name''',
+    (int(time.time())//86400,kind,file_id,name))
+ except (sqlite3.Error, psycopg.Error if psycopg else sqlite3.Error):
+  app.logger.exception('Could not record download')
 
 def valid_url(v):
  if not v:return True
@@ -377,6 +392,7 @@ def download_attachment(slug,file_id):
  if not item:abort(404)
  response=send_from_directory(ATTACHMENTS,file_id,download_name=item['name'],as_attachment=True,mimetype='application/octet-stream',conditional=True)
  response.headers['Cache-Control']='no-store'
+ record_download(response,'publication',file_id,item['name'])
  return response
 
 @app.get('/<lang>/preview/<int:pid>')
@@ -471,6 +487,27 @@ def enter():
 def admin():
  if not logged():return redirect('/enter')
  return render_template('admin.html',csrf=session['csrf'],vpn_files=vpn_files(site_content()),spotify_configured=bool(os.environ.get('SPOTIFY_CLIENT_ID') and os.environ.get('SPOTIFY_CLIENT_SECRET') and os.environ.get('SPOTIFY_REDIRECT_URI')),spotify_connected=bool(setting('spotify_refresh')))
+@app.get('/api/admin/overview')
+@admin_required
+def admin_overview():
+ days=request.args.get('days','7')
+ if days not in ('7','30'):return jsonify(error='Выберите 7 или 30 дней'),400
+ day=int(time.time())//86400
+ with conn() as db:
+  rows=db.execute('''SELECT day,kind,file_id,name,count FROM download_daily
+   WHERE day BETWEEN ? AND ? ORDER BY day DESC,name''',(day-int(days)+1,day)).fetchall()
+ totals={}
+ files={}
+ for row in rows:
+  kind=row['kind']
+  totals[kind]=totals.get(kind,0)+row['count']
+  key=(kind,row['file_id'])
+  item=files.setdefault(key,{'kind':kind,'name':row['name'],'count':0})
+  item['count']+=row['count']
+ return jsonify(total=sum(totals.values()),totals=totals,
+  files=sorted(files.values(),key=lambda item:(-item['count'],item['name']))[:25],
+  analytics={'ga':bool(analytics_id('GA_MEASUREMENT_ID',r'G-[A-Z0-9]{4,20}')),
+   'ym':bool(analytics_id('YANDEX_METRIKA_ID',r'[0-9]{1,20}'))})
 @app.post('/api/admin/logout')
 @admin_required
 @csrf_required

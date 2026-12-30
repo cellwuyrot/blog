@@ -1,0 +1,17 @@
+<section class="workspace-pane" data-workspace="overview">
+ <div class="pane-heading">
+  <div><h2>Обзор</h2><p>Посещаемость сайта и статистика файлов.</p></div>
+  <label>Период <select id="overview-period"><option value="7">7 дней</option><option value="30">30 дней</option></select></label>
+ </div>
+ <div class="overview-grid">
+  <section class="overview-card"><h3>Посетители</h3><strong>Нет данных</strong><p id="overview-analytics">Проверяем настройки аналитики…</p></section>
+  <section class="overview-card"><h3>Скачивавшие посетители</h3><strong>Нет данных</strong><p>Для этой метрики нужен отчёт об уникальных посетителях с событием скачивания.</p></section>
+  <section class="overview-card"><h3>Выдачи файлов</h3><strong id="overview-total">—</strong><p id="overview-breakdown"></p></section>
+ </div>
+ <p class="editor-help">Сбор начинается с установки этой версии. Периоды считаются по UTC. Учитываются полные ответы сервера на GET-запросы, включая повторные. Загрузки из сессии администратора исключены.</p>
+ <section class="overview-card overview-files">
+  <h3>Файлы с наибольшим числом выдач</h3>
+  <p id="overview-status" role="status">Загрузка…</p>
+  <ul id="overview-files"></ul>
+ </section>
+</section>
